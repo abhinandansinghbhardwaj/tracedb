@@ -1,0 +1,8 @@
+out/
+*.class
+*.wal
+*.wal.tmp
+*.db
+.DS_Store
+.idea/
+*.iml

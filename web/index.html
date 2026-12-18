@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TraceDB — Live Storage Engine Visual Debugger</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">T</div>
+      <div>
+        <h1>TraceDB <span class="badge">v1.0</span></h1>
+        <p class="subtitle">Custom Java Storage Engine &bull; WAL + B-Tree + MVCC + DFS Deadlock Detector</p>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button class="btn btn-primary" onclick="seedDemo()">Seed Demo Data</button>
+      <button class="btn btn-secondary" onclick="compactWal()">Compact WAL</button>
+      <button class="btn btn-accent" onclick="runBenchmark()">Run 20k Benchmark</button>
+      <button class="btn btn-danger-outline" onclick="resetDb()">Reset DB</button>
+    </div>
+  </header>
+
+  <section class="stats-bar">
+    <div class="stat-card">
+      <span class="stat-label">Active Keys</span>
+      <span class="stat-value" id="stat-keys">0</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">B-Tree Height</span>
+      <span class="stat-value" id="stat-height">0</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">B-Tree Nodes / Splits</span>
+      <span class="stat-value" id="stat-nodes">0 / 0</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">WAL Size / Records</span>
+      <span class="stat-value" id="stat-wal">0 B (0)</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Global MVCC Version</span>
+      <span class="stat-value mono" id="stat-version">v0</span>
+    </div>
+  </section>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <main class="grid">
+    <!-- Row 1 Left: KV Console & Live Table -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Key-Value Console</h2>
+        <span class="pill">O(log N) B-Tree + Disk Offset Seek</span>
+      </div>
+      <div class="kv-form">
+        <input id="kv-key" type="text" placeholder="Key (e.g. user:abhi)" />
+        <input id="kv-val" type="text" placeholder="Value (e.g. sde-intern)" />
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="kvSet()">SET</button>
+          <button class="btn btn-secondary" onclick="kvGet()">GET</button>
+          <button class="btn btn-danger" onclick="kvDelete()">DEL</button>
+        </div>
+      </div>
+      <div id="kv-result" class="console-out">Ready. Insert 6+ keys to watch the B-Tree split in real time.</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Value</th>
+              <th>Ver</th>
+              <th>WAL Offset</th>
+            </tr>
+          </thead>
+          <tbody id="entries-body">
+            <tr><td colspan="4" class="empty">No keys yet. Click "Seed Demo Data" or run SET.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Row 1 Right: Live B-Tree Visualizer -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Live B-Tree Index Visualizer</h2>
+        <span class="pill">Min Degree t = 3 (max 5 keys/node)</span>
+      </div>
+      <div class="svg-container">
+        <svg id="btree-svg" viewBox="0 0 820 320" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+    </section>
+
+    <!-- Row 2 Left: MVCC & Deadlock Transaction Lab -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>MVCC &amp; Deadlock Transaction Lab</h2>
+        <div class="demo-actions">
+          <button class="btn btn-sm btn-accent" onclick="runMvccDemo()">Demo: MVCC Isolation</button>
+          <button class="btn btn-sm btn-danger" onclick="runDeadlockDemo()">Demo: Trigger Deadlock</button>
+        </div>
+      </div>
+
+      <div class="tx-grid">
+        <!-- TX Slot A -->
+        <div class="tx-card" id="tx-card-a">
+          <div class="tx-card-head">
+            <strong id="tx-a-title">Slot A (No Active TX)</strong>
+            <span class="status-dot" id="tx-a-status">IDLE</span>
+          </div>
+          <div class="tx-meta" id="tx-a-meta">Click BEGIN to open an MVCC snapshot</div>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-primary" onclick="txBegin('a')">BEGIN</button>
+            <button class="btn btn-sm btn-success" onclick="txCommit('a')">COMMIT</button>
+            <button class="btn btn-sm btn-danger-outline" onclick="txRollback('a')">ROLLBACK</button>
+          </div>
+          <div class="tx-inputs">
+            <input id="tx-a-key" type="text" placeholder="key (e.g. account:alice)" value="account:alice" />
+            <input id="tx-a-val" type="text" placeholder="value (e.g. 900)" value="900" />
+            <div class="btn-row">
+              <button class="btn btn-sm btn-secondary" onclick="txGet('a')">TX GET</button>
+              <button class="btn btn-sm btn-primary" onclick="txSet('a')">TX SET</button>
+            </div>
+          </div>
+          <div class="tx-log" id="tx-a-log">Waiting for commands...</div>
+        </div>
+
+        <!-- TX Slot B -->
+        <div class="tx-card" id="tx-card-b">
+          <div class="tx-card-head">
+            <strong id="tx-b-title">Slot B (No Active TX)</strong>
+            <span class="status-dot" id="tx-b-status">IDLE</span>
+          </div>
+          <div class="tx-meta" id="tx-b-meta">Click BEGIN to open a concurrent snapshot</div>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-primary" onclick="txBegin('b')">BEGIN</button>
+            <button class="btn btn-sm btn-success" onclick="txCommit('b')">COMMIT</button>
+            <button class="btn btn-sm btn-danger-outline" onclick="txRollback('b')">ROLLBACK</button>
+          </div>
+          <div class="tx-inputs">
+            <input id="tx-b-key" type="text" placeholder="key (e.g. account:bob)" value="account:bob" />
+            <input id="tx-b-val" type="text" placeholder="value (e.g. 2400)" value="2400" />
+            <div class="btn-row">
+              <button class="btn btn-sm btn-secondary" onclick="txGet('b')">TX GET</button>
+              <button class="btn btn-sm btn-primary" onclick="txSet('b')">TX SET</button>
+            </div>
+          </div>
+          <div class="tx-log" id="tx-b-log">Waiting for commands...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 2 Right: Wait-For Graph & Active Locks -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Wait-For Graph &amp; Active Locks</h2>
+        <span class="pill" id="deadlock-pill">Acyclic (Healthy)</span>
+      </div>
+      <div id="deadlock-banner" class="deadlock-banner hidden"></div>
+      <div class="svg-container svg-sm">
+        <svg id="wfg-svg" viewBox="0 0 600 180" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+      <div class="locks-strip" id="locks-strip">
+        <span class="empty">No exclusive write locks currently held.</span>
+      </div>
+    </section>
+
+    <!-- Row 3 Left: Engine Trace Feed -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Live Engine Trace Stream</h2>
+        <span class="pill">Internal Operations Feed</span>
+      </div>
+      <div class="trace-list" id="trace-list"></div>
+    </section>
+
+    <!-- Row 3 Right: WAL Inspector & Live Benchmark -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>WAL Disk Inspector &amp; Benchmark</h2>
+        <span class="pill">CRC32 + fsync() Verified</span>
+      </div>
+      <div id="bench-box" class="bench-box hidden"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Offset</th>
+              <th>Op</th>
+              <th>Ver</th>
+              <th>Key = Value</th>
+              <th>CRC32</th>
+            </tr>
+          </thead>
+          <tbody id="wal-body">
+            <tr><td colspan="5" class="empty">WAL is currently empty.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
