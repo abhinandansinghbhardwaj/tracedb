@@ -1,3 +1,5 @@
+
+
 # TraceDB — Custom Java Storage Engine with Live Visual Debugger
 
 **TraceDB** is a lightweight, zero-dependency, ACID-compliant key-value storage engine written from scratch in pure Java, paired with an interactive real-time **Live Visual Debugger** web dashboard.
@@ -121,3 +123,7 @@ tracedb/
     ├── styles.css                      # Dark developer studio styling
     └── app.js                          # SVG B-Tree, Wait-For Graph & API client
 ```
+
+https://github.com/user-attachments/assets/850d1014-c5b9-4990-8d2e-ee0e905ea97f
+
+
